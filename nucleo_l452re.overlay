@@ -1,0 +1,52 @@
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* Define pin configuration explicitly */
+&pinctrl {
+    i2c1_scl_pb8: i2c1_scl_pb8 {
+        pinmux = <STM32_PINMUX('B', 8, AF4)>;
+        bias-pull-up;
+        drive-open-drain;
+    };
+
+    i2c1_sda_pb9: i2c1_sda_pb9 {
+        pinmux = <STM32_PINMUX('B', 9, AF4)>;
+        bias-pull-up;
+        drive-open-drain;
+    };
+};
+
+/* Override i2c1 completely */
+&i2c1 {
+    status = "okay";
+    pinctrl-0 = <&i2c1_scl_pb8 &i2c1_sda_pb9>;
+    pinctrl-names = "default";
+    clock-frequency = <I2C_BITRATE_STANDARD>;
+
+    m24sr: m24sr@56 {
+        compatible = "st,m24sr";
+        reg = <0x56>;
+        status = "okay";
+    };
+};
+
+/* Enable GPIOA for M24SR GPO and RF_DISABLE pins */
+&gpioa {
+    status = "okay";
+
+    m24sr_gpo_pa6: m24sr_gpo_pa6 {
+        gpio-hog;
+        gpios = <6 GPIO_ACTIVE_HIGH>;
+        input;
+    };
+
+    m24sr_rf_disable_pa7: m24sr_rf_disable_pa7 {
+        gpio-hog;
+        gpios = <7 GPIO_ACTIVE_HIGH>;
+        output-high;
+    };
+};
+
+/* Enable GPIOB for any additional GPIO use */
+&gpiob {
+    status = "okay";
+};

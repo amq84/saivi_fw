@@ -1,0 +1,193 @@
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/printk.h>
+
+#define M24SR_ADDR      0x56
+#define RF_DISABLE_PIN  7   /* PA7 = Arduino D11 */
+#define GPO_PIN         6   /* PA6 = Arduino D12 */
+
+/* ------------------------------------------------------------------ */
+/*  CRC-CCITT, init=0x6363, no inversion (ISO/IEC 13239, Section 5.5) */
+/* ------------------------------------------------------------------ */
+static uint16_t compute_crc(const uint8_t *data, size_t len)
+{
+    uint16_t crc = 0x6363;
+    for (size_t i = 0; i < len; i++) {
+        uint8_t ch = data[i] ^ (uint8_t)(crc & 0xFF);
+        ch ^= (ch << 4);
+        crc = ((uint16_t)(crc >> 8)) ^
+              ((uint16_t)(ch << 8)) ^
+              ((uint16_t)(ch << 3)) ^
+              ((uint16_t)(ch >> 4));
+    }
+    return crc;
+}
+
+/* ------------------------------------------------------------------ */
+/*  I2C bus scanner — tries every 7-bit address                        */
+/* ------------------------------------------------------------------ */
+static void i2c_scan(const struct device *i2c_dev)
+{
+    printk("\n--- I2C Bus Scan ---\n");
+    int found = 0;
+    for (uint16_t addr = 0x08; addr <= 0x77; addr++) {
+        uint8_t dummy = 0;
+        int ret = i2c_write(i2c_dev, &dummy, 0, addr);
+        if (ret == 0) {
+            printk("  Device found at 0x%02X\n", addr);
+            found++;
+        }
+    }
+    if (found == 0) {
+        printk("  No devices found!\n");
+    }
+    printk("--- Scan complete ---\n\n");
+}
+
+/* ------------------------------------------------------------------ */
+/*  Poll for ACK (Section 7.1)                                         */
+/* ------------------------------------------------------------------ */
+static int poll_ack(const struct device *dev, int retries, int delay_ms)
+{
+    for (int i = 0; i < retries; i++) {
+        if (i2c_write(dev, NULL, 0, M24SR_ADDR) == 0) {
+            return 0;
+        }
+        k_msleep(delay_ms);
+    }
+    return -ETIMEDOUT;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Build I-Block frame: [PCB][payload][CRC_LO][CRC_HI]               */
+/* ------------------------------------------------------------------ */
+static int build_frame(uint8_t pcb, const uint8_t *payload, size_t plen,
+                       uint8_t *out, size_t out_max)
+{
+    size_t total = 1 + plen + 2;
+    if (total > out_max) return -1;
+    out[0] = pcb;
+    memcpy(&out[1], payload, plen);
+    uint16_t crc = compute_crc(out, 1 + plen);
+    out[1 + plen]     = (uint8_t)(crc & 0xFF);
+    out[1 + plen + 1] = (uint8_t)(crc >> 8);
+    return (int)total;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Send I-Block, poll, read response                                  */
+/* ------------------------------------------------------------------ */
+static int m24sr_cmd(const struct device *dev,
+                     uint8_t pcb,
+                     const uint8_t *payload, size_t plen,
+                     uint8_t *resp, size_t rlen)
+{
+    uint8_t frame[64];
+    int flen = build_frame(pcb, payload, plen, frame, sizeof(frame));
+    if (flen < 0) return -EINVAL;
+
+    printk("  TX [%d bytes]:", flen);
+    for (int i = 0; i < flen; i++) printk(" %02X", frame[i]);
+    printk("\n");
+
+    int ret = i2c_write(dev, frame, (uint32_t)flen, M24SR_ADDR);
+    if (ret != 0) {
+        printk("  Write failed: %d\n", ret);
+        return ret;
+    }
+
+    /* Poll for response ready */
+    ret = poll_ack(dev, 200, 1);
+    if (ret != 0) {
+        printk("  Poll timeout\n");
+        return ret;
+    }
+
+    ret = i2c_read(dev, resp, (uint32_t)rlen, M24SR_ADDR);
+    if (ret != 0) {
+        printk("  Read failed: %d\n", ret);
+        return ret;
+    }
+
+    printk("  RX [%d bytes]:", (int)rlen);
+    for (size_t i = 0; i < rlen; i++) printk(" %02X", resp[i]);
+    printk("\n");
+
+    return 0;
+}
+
+int main(void)
+{
+    const struct device *i2c_dev = DEVICE_DT_GET(DT_NODELABEL(i2c1));
+    const struct device *gpioa   = DEVICE_DT_GET(DT_NODELABEL(gpioa));
+
+    /* ------ GPIO --------------------------------------------------- */
+    if (!device_is_ready(gpioa)) {
+        printk("GPIOA not ready\n");
+        return -1;
+    }
+
+    /* RF_DISABLE LOW → RF analog front-end is active (Section 2.6)   */
+    gpio_pin_configure(gpioa, RF_DISABLE_PIN, GPIO_OUTPUT_LOW);
+    /* GPO: open-drain on chip, needs pull-up (Section 2.7)            */
+    gpio_pin_configure(gpioa, GPO_PIN, GPIO_INPUT | GPIO_PULL_UP);
+
+    k_msleep(10);
+    printk("GPO = %d (expect 1)\n", gpio_pin_get(gpioa, GPO_PIN));
+    printk("RF_DISABLE driven LOW (RF enabled)\n");
+
+    /* ------ I2C ---------------------------------------------------- */
+    if (!device_is_ready(i2c_dev)) {
+        printk("I2C not ready\n");
+        return -1;
+    }
+
+    /* Scan the bus first to confirm hardware connectivity */
+    i2c_scan(i2c_dev);
+
+    /* ------ Try both session-open commands with verbose output ------ */
+    printk("Trying GetI2Csession (0x26)...\n");
+    uint8_t get_session = 0x26;
+    int ret = i2c_write(i2c_dev, &get_session, 1, M24SR_ADDR);
+    printk("  Result: %d %s\n", ret, ret == 0 ? "(ACK - session open!)" : "(NACK)");
+    k_msleep(5);
+
+    if (ret != 0) {
+        printk("Trying KillRFsession (0x52)...\n");
+        uint8_t kill_session = 0x52;
+        ret = i2c_write(i2c_dev, &kill_session, 1, M24SR_ADDR);
+        printk("  Result: %d %s\n", ret, ret == 0 ? "(ACK - RF killed, I2C open!)" : "(NACK)");
+        k_msleep(10);
+    }
+
+    if (ret != 0) {
+        printk("\nCannot open I2C session. Possible causes:\n");
+        printk("  1. Wrong I2C pins in overlay (check SDA/SCL)\n");
+        printk("  2. Missing pull-up resistors on SDA/SCL lines\n");
+        printk("  3. Shield not properly seated\n");
+        printk("  4. RF_DISABLE pin wiring issue\n");
+        printk("  5. VCC not reaching the chip\n");
+        return -1;
+    }
+
+    /* ------ NDEF Tag Application Select (Table 26) ----------------- */
+    static const uint8_t sel_app[] = {
+        0x00, 0xA4, 0x04, 0x00,
+        0x07,
+        0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01,
+        0x00
+    };
+    uint8_t resp[5] = {0};
+
+    printk("\nNDEF Application Select:\n");
+    ret = m24sr_cmd(i2c_dev, 0x02, sel_app, sizeof(sel_app), resp, sizeof(resp));
+    if (ret == 0 && resp[1] == 0x90 && resp[2] == 0x00) {
+        printk("SUCCESS: NDEF Application Selected!\n");
+    } else {
+        printk("FAILED: SW=%02X %02X\n", resp[1], resp[2]);
+    }
+
+    return 0;
+}

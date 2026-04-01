@@ -1,0 +1,62 @@
+cmake:
+  application:
+    configuration-dir: '/home/riu9/zephyrproject/projects/saivi_fw'
+    source-dir: '/home/riu9/zephyrproject/projects/saivi_fw'
+  board:
+    name: 'nucleo_l452re'
+    path:
+     - '/home/riu9/zephyrproject/zephyr/boards/st/nucleo_l452re'
+    qualifiers: 'stm32l452xx'
+    revision: ''
+  devicetree:
+    bindings-dirs:
+     - '/home/riu9/zephyrproject/zephyr/dts/bindings'
+    files:
+     - '/home/riu9/zephyrproject/zephyr/boards/st/nucleo_l452re/nucleo_l452re.dts'
+     - '/home/riu9/zephyrproject/projects/saivi_fw/nucleo_l452re.overlay'
+    include-dirs:
+     - '/home/riu9/zephyrproject/modules/hal/ambiq/dts'
+     - '/home/riu9/zephyrproject/modules/hal/atmel/include'
+     - '/home/riu9/zephyrproject/modules/hal/bouffalolab/include'
+     - '/home/riu9/zephyrproject/modules/hal/bouffalolab/include/zephyr'
+     - '/home/riu9/zephyrproject/modules/hal/gigadevice/include'
+     - '/home/riu9/zephyrproject/modules/hal/microchip/include'
+     - '/home/riu9/zephyrproject/modules/hal/microchip/dts'
+     - '/home/riu9/zephyrproject/modules/hal/nuvoton/dts'
+     - '/home/riu9/zephyrproject/modules/hal/nxp/dts'
+     - '/home/riu9/zephyrproject/modules/hal/stm32/dts'
+     - '/home/riu9/zephyrproject/modules/hal/ti/dts'
+     - '/home/riu9/zephyrproject/projects/saivi_fw/include'
+     - '/home/riu9/zephyrproject/zephyr/include'
+     - '/home/riu9/zephyrproject/zephyr/include/zephyr'
+     - '/home/riu9/zephyrproject/zephyr/dts/common'
+     - '/home/riu9/zephyrproject/zephyr/dts/vendor'
+     - '/home/riu9/zephyrproject/zephyr/dts/rx'
+     - '/home/riu9/zephyrproject/zephyr/dts/x86'
+     - '/home/riu9/zephyrproject/zephyr/dts/xtensa'
+     - '/home/riu9/zephyrproject/zephyr/dts/sparc'
+     - '/home/riu9/zephyrproject/zephyr/dts/riscv'
+     - '/home/riu9/zephyrproject/zephyr/dts/posix'
+     - '/home/riu9/zephyrproject/zephyr/dts/arm64'
+     - '/home/riu9/zephyrproject/zephyr/dts/arm'
+     - '/home/riu9/zephyrproject/zephyr/dts/arc'
+     - '/home/riu9/zephyrproject/zephyr/dts'
+    user-files:
+     - '/home/riu9/zephyrproject/projects/saivi_fw/nucleo_l452re.overlay'
+  kconfig:
+    files:
+     - '/home/riu9/zephyrproject/zephyr/boards/st/nucleo_l452re/nucleo_l452re_defconfig'
+     - '/home/riu9/zephyrproject/projects/saivi_fw/prj.conf'
+    user-files:
+     - '/home/riu9/zephyrproject/projects/saivi_fw/prj.conf'
+  toolchain:
+    name: 'zephyr'
+    path: '/home/riu9/zephyr-sdk-1.0.0'
+  zephyr:
+    version: '4.4.0-rc1'
+    zephyr-base: '/home/riu9/zephyrproject/zephyr'
+version: '0.1.0'
+west:
+  command: '/home/riu9/.venvs/zephyr/bin/west build -b nucleo_l452re'
+  topdir: '/home/riu9/zephyrproject'
+  version: '1.5.0'

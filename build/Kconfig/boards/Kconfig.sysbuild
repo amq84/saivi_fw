@@ -1,0 +1,2 @@
+# Load Sysbuild board Kconfig descriptions.
+osource "/home/riu9/zephyrproject/zephyr/boards/st/nucleo_l452re/Kconfig.sysbuild"
